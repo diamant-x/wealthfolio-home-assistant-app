@@ -6,11 +6,21 @@ base and supports Home Assistant `amd64` and `aarch64` systems.
 
 ## First start
 
-1. Install the app and open **Configuration** before starting it.
-2. Set `WF_AUTH_REQUIRED` to `true` before exposing the app beyond a trusted
-   private network. For password login, set `WF_AUTH_PASSWORD_HASH` to an
-   Argon2id PHC hash. For OIDC, add the required OIDC variables to
-   `environment.yaml` and configure the redirect URL at your identity provider.
+1. Install the app and open **Configuration** before starting it. Authentication
+   is enabled by default, so provide either a password hash or OIDC settings.
+2. For password login, set `WF_AUTH_PASSWORD_HASH` to an Argon2id PHC hash. To
+   generate one with the `argon2` CLI and OpenSSL, enter your password at the
+   hidden prompt:
+
+   ```bash
+   read -r -s -p "Password: " WF_PASSWORD; printf '\n'
+   printf '%s' "$WF_PASSWORD" | argon2 "$(openssl rand -hex 16)" -id -e
+   unset WF_PASSWORD
+   ```
+
+   Copy the resulting hash (starting with `$argon2id$`) to the app option. For
+   OIDC, add the required OIDC variables to `environment.yaml` and configure
+   the redirect URL at your identity provider.
 3. If authentication is enabled, set `WF_CORS_ALLOW_ORIGINS` to the exact
    origin used in your browser, such as `http://192.168.1.20:8088` or
    `https://wealthfolio.example.com`. Do not use `*` with authentication.

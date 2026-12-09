@@ -22,7 +22,7 @@ map:
     path: /homeassistant_config
     read_only: true
 options:
-  WF_AUTH_REQUIRED: false
+  WF_AUTH_REQUIRED: true
   WF_AUTH_PASSWORD_HASH: ""
   WF_CORS_ALLOW_ORIGINS: ""
   WF_AUTH_TOKEN_TTL_MINUTES: 60

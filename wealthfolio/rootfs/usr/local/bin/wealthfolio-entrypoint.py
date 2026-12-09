@@ -3,6 +3,7 @@ import base64
 import os
 import re
 import secrets
+import stat
 import sys
 from pathlib import Path
 
@@ -166,6 +167,8 @@ def ensure_master_key():
         return
 
     generated_key_file = DATA_DIR / ".wealthfolio-secret-key"
+    if generated_key_file.is_symlink():
+        fail("The persistent master-key path must not be a symbolic link.")
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         descriptor = os.open(
@@ -182,9 +185,19 @@ def ensure_master_key():
         fail(f"Could not create the persistent master-key file in {DATA_DIR}.")
 
     try:
+        if generated_key_file.is_symlink() or not stat.S_ISREG(
+            generated_key_file.stat().st_mode
+        ):
+            fail("The persistent master-key path must be a regular file.")
+        stored_key = base64.b64decode(
+            generated_key_file.read_text(encoding="utf-8").strip(),
+            validate=True,
+        )
+        if len(stored_key) != 32:
+            fail("The persistent master-key file does not contain a 32-byte key.")
         os.chown(generated_key_file, APP_UID, APP_GID)
         os.chmod(generated_key_file, 0o600)
-    except OSError:
+    except (OSError, UnicodeError, ValueError):
         fail("Could not set secure permissions on the persistent master-key file.")
     os.environ["WF_SECRET_KEY_FILE"] = str(generated_key_file)
     os.environ.pop("WF_SECRET_KEY", None)
