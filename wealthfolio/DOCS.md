@@ -1,0 +1,89 @@
+# Wealthfolio Home Assistant app
+
+This app runs the official `wealthfolio/wealthfolio` container with persistent
+storage under `/data`. The app uses the official Wealthfolio 3.13.1 image as its
+base and supports Home Assistant `amd64` and `aarch64` systems.
+
+## First start
+
+1. Install the app and open **Configuration** before starting it.
+2. Set `WF_AUTH_REQUIRED` to `true` before exposing the app beyond a trusted
+   private network. For password login, set `WF_AUTH_PASSWORD_HASH` to an
+   Argon2id PHC hash. For OIDC, add the required OIDC variables to
+   `environment.yaml` and configure the redirect URL at your identity provider.
+3. If authentication is enabled, set `WF_CORS_ALLOW_ORIGINS` to the exact
+   origin used in your browser, such as `http://192.168.1.20:8088` or
+   `https://wealthfolio.example.com`. Do not use `*` with authentication.
+4. Start the app and open its web interface.
+
+When `WF_SECRET_KEY` is blank and no `WF_SECRET_KEY_FILE` is supplied in the
+extra environment file, the app generates a random 32-byte key and keeps it in
+`/data/.wealthfolio-secret-key`. This key is required to decrypt saved provider
+credentials and sign sessions. Preserve it in backups; losing it makes
+previously encrypted provider credentials unrecoverable.
+
+## Extra environment variables
+
+At startup, the app creates `/addon_configs/wealthfolio/environment.yaml`
+(visible inside the container as `/data/environment.yaml`) if it does not
+exist. Edit it with a Home Assistant file editor or another tool that can edit
+the add-on configuration directory, then restart Wealthfolio to apply changes.
+
+Use a YAML mapping. String values containing YAML punctuation should be quoted:
+
+```yaml
+WF_OIDC_ISSUER_URL: "https://login.example.com"
+WF_OIDC_CLIENT_ID: wealthfolio
+WF_OIDC_REDIRECT_URL: "https://wealthfolio.example.com/api/v1/auth/oidc/callback"
+WF_OIDC_ALLOWED_EMAILS: "you@example.com"
+WF_AUTH_PASSWORD_HASH: !secret wealthfolio_password_hash
+```
+
+`!secret` references are resolved from the top-level Home Assistant
+`/config/secrets.yaml` file. The app maps Home Assistant configuration
+read-only for this purpose; it does not write to that directory. Secret values
+and environment values are never written to the app log. Protect
+`environment.yaml` and `secrets.yaml` as credential files.
+
+The feeder accepts YAML mappings with scalar values only. It rejects duplicate
+keys, invalid environment-variable names, malformed YAML, and attempts to
+override process-critical variables such as `PATH`. Guided app options take
+precedence over the same key in `environment.yaml`. An empty optional text
+option (such as the password hash or secret key) can be supplied through the
+extra file instead. Changes apply on restart, not live.
+
+## Data locations and backup
+
+- Wealthfolio databases, profile data, its generated master key, and
+  `environment.yaml` persist in the add-on configuration directory
+  `/addon_configs/wealthfolio/`.
+- The app maps this directory at `/data`; `WF_DATA_DIR` is `/data` and the
+  default database is `/data/wealthfolio.db`.
+- The Home Assistant configuration directory is mounted read-only at
+  `/homeassistant_config` so the feeder can resolve `!secret` references.
+
+Back up the complete `/addon_configs/wealthfolio/` directory and retain any
+secrets used by `environment.yaml`. Keep the backup private. When migrating,
+restore the directory, including `.wealthfolio-secret-key`, before starting
+the app.
+
+## Network and authentication
+
+The app publishes TCP port 8088 and does not use Home Assistant ingress. When
+authentication is disabled, any device that can reach this port may access
+Wealthfolio. Restrict network access or enable password/OIDC authentication and
+configure the matching CORS origin before exposing it through a proxy or over
+the internet. Configure the reverse proxy to use HTTPS and preserve the
+original browser origin.
+
+## Updating
+
+The repository's GitHub Actions workflow builds the app image for `amd64` and
+`aarch64` and publishes it to GHCR. On first publish, it also sets the package
+visibility to public so Home Assistant can pull the image. Keep the image tag
+in this app's `config.yaml` and the version tag in the workflow synchronized
+when releasing a new app version.
+
+The base Wealthfolio image is pinned in the app Dockerfile. Review upstream
+release notes before changing `WEALTHFOLIO_VERSION`; never replace or reset the
+persistent data directory during an update.

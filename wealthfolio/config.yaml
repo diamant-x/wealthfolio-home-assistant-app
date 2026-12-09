@@ -1,0 +1,35 @@
+name: Wealthfolio
+slug: wealthfolio
+description: Private, local-first personal finance and portfolio tracker
+version: 0.1.0
+image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
+url: https://wealthfolio.app
+startup: services
+boot: auto
+init: false
+arch:
+  - amd64
+  - aarch64
+ports:
+  8088/tcp: 8088
+ports_description:
+  8088/tcp: Wealthfolio web interface
+webui: http://[HOST]:[PORT:8088]
+map:
+  - type: addon_config
+    path: /data
+  - type: homeassistant_config
+    path: /homeassistant_config
+    read_only: true
+options:
+  WF_AUTH_REQUIRED: false
+  WF_AUTH_PASSWORD_HASH: ""
+  WF_CORS_ALLOW_ORIGINS: ""
+  WF_AUTH_TOKEN_TTL_MINUTES: 60
+  WF_SECRET_KEY: ""
+schema:
+  WF_AUTH_REQUIRED: bool
+  WF_AUTH_PASSWORD_HASH: password
+  WF_CORS_ALLOW_ORIGINS: str
+  WF_AUTH_TOKEN_TTL_MINUTES: int(1,10080)
+  WF_SECRET_KEY: password

@@ -1,0 +1,36 @@
+# Wealthfolio Home Assistant app
+
+This repository provides a Home Assistant app for the official
+[Wealthfolio](https://wealthfolio.app) self-hosted application. It runs the
+upstream container, maps persistent data, exposes first-run authentication
+settings, and supports additional environment variables from a YAML file.
+
+## Install
+
+Add this repository to the Home Assistant App Store:
+
+```text
+https://github.com/diamant-x/wealthfolio-home-assistant-app
+```
+
+Then install **Wealthfolio** from the repository. See
+[`wealthfolio/DOCS.md`](wealthfolio/DOCS.md) for first-run setup, environment
+variables, secrets, storage, and security guidance.
+
+The app image publishes multi-architecture builds for `amd64` and `aarch64`.
+The web interface uses TCP port 8088.
+
+## Repository layout
+
+- `repository.yaml`: Home Assistant source manifest.
+- `wealthfolio/config.yaml`: app metadata, options, ports, and persistent
+  directory mappings.
+- `wealthfolio/Dockerfile`: adds the configuration feeder to the official
+  Wealthfolio image.
+- `wealthfolio/rootfs/usr/local/bin/wealthfolio-entrypoint.py`: validates and
+  loads extra environment variables, then starts Wealthfolio as its
+  unprivileged runtime user.
+- `.github/workflows/publish.yaml`: builds and publishes the app image to GHCR.
+
+This project is maintained independently and is not affiliated with or
+endorsed by the Wealthfolio project.
