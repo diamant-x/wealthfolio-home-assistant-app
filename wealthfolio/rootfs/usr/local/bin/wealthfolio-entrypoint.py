@@ -52,6 +52,13 @@ def construct_unique_mapping(loader, node, deep=False):
     mapping = {}
     for key_node, value_node in node.value:
         key = loader.construct_object(key_node, deep=deep)
+        if not isinstance(key, str):
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                "mapping keys must be strings",
+                key_node.start_mark,
+            )
         if key in mapping:
             raise yaml.constructor.ConstructorError(
                 "while constructing a mapping",
@@ -198,7 +205,7 @@ def ensure_master_key():
         os.chown(generated_key_file, APP_UID, APP_GID)
         os.chmod(generated_key_file, 0o600)
     except (OSError, UnicodeError, ValueError):
-        fail("Could not set secure permissions on the persistent master-key file.")
+        fail("The persistent master-key file is invalid or could not be secured.")
     os.environ["WF_SECRET_KEY_FILE"] = str(generated_key_file)
     os.environ.pop("WF_SECRET_KEY", None)
 
