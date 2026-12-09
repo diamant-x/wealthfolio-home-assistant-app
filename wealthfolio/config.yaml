@@ -1,7 +1,7 @@
 name: Wealthfolio
 slug: wealthfolio
 description: Private, local-first personal finance and portfolio tracker
-version: 0.1.2
+version: 1.0.0
 image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
 url: https://wealthfolio.app
 startup: services

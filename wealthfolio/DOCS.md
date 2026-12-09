@@ -19,9 +19,16 @@ GHCR and stores Wealthfolio data under `/data`. It supports Home Assistant
    unset WF_PASSWORD
    ```
 
-   Copy the resulting hash (starting with `$argon2id$`) to the app option. For
-   OIDC, add the required OIDC variables to `environment.yaml` and configure
-   the redirect URL at your identity provider.
+   Copy the entire resulting hash to the app option. It must be a complete
+   Argon2id PHC string, with a version, parameters, salt, and digest; its shape
+   is `$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>`. A fragment that only
+   starts with `$argon2id$` is not a valid hash. Paste the generated value
+   directly into the Home Assistant app option; Docker Compose dollar-sign
+   escaping does not apply. If setting it in `environment.yaml` instead, quote
+   the complete value as a YAML string, for example
+   `WF_AUTH_PASSWORD_HASH: "$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>"`.
+   OIDC users should add the required OIDC variables to `environment.yaml` and
+   configure the redirect URL at their identity provider.
 3. If you open Wealthfolio at a different address than
    `http://homeassistant.local:8088`, change `WF_CORS_ALLOW_ORIGINS` to the
    exact origin used in your browser, such as
@@ -44,13 +51,23 @@ Assistant OS, this is typically under
 Home Assistant file editor or another tool that can edit app configuration
 files, then restart Wealthfolio to apply changes.
 
-Use a YAML mapping. String values containing YAML punctuation should be quoted:
+Use a YAML mapping. String values containing YAML punctuation should be quoted.
+For example, quote the complete generated password hash; the quotes are YAML
+syntax, and no Docker Compose `$` escaping is needed:
 
 ```yaml
 WF_OIDC_ISSUER_URL: "https://login.example.com"
 WF_OIDC_CLIENT_ID: wealthfolio
 WF_OIDC_REDIRECT_URL: "https://wealthfolio.example.com/api/v1/auth/oidc/callback"
 WF_OIDC_ALLOWED_EMAILS: "you@example.com"
+WF_AUTH_PASSWORD_HASH: "$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>"
+```
+
+The hash above shows the PHC structure only; generate a real hash with the
+command in [First start](#first-start). Alternatively, use the `!secret`
+example below.
+
+```yaml
 WF_AUTH_PASSWORD_HASH: !secret wealthfolio_password_hash
 ```
 

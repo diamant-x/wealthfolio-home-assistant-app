@@ -54,7 +54,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=0.1.2,enable={{is_default_branch}}
+            type=raw,value=1.0.0,enable={{is_default_branch}}
             type=semver,pattern={{version}}
 
       - name: Build and publish multi-architecture image
@@ -68,6 +68,6 @@ jobs:
           annotations: |
             manifest:io.hass.type=app
             manifest:io.hass.name=Wealthfolio
-            manifest:io.hass.version=0.1.2
+            manifest:io.hass.version=1.0.0
           cache-from: type=gha
           cache-to: type=gha,mode=max
