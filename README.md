@@ -4,6 +4,8 @@ This repository provides a Home Assistant app for the official
 [Wealthfolio](https://wealthfolio.app) self-hosted application. It runs the
 upstream container, maps persistent data, exposes first-run authentication
 settings, and supports additional environment variables from a YAML file.
+Extra variables can also be added as repeatable `name`/`value` entries in app
+configuration.
 
 ## Install
 

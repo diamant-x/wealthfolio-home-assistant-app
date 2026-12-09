@@ -22,9 +22,11 @@ GHCR and stores Wealthfolio data under `/data`. It supports Home Assistant
    Copy the resulting hash (starting with `$argon2id$`) to the app option. For
    OIDC, add the required OIDC variables to `environment.yaml` and configure
    the redirect URL at your identity provider.
-3. If authentication is enabled, set `WF_CORS_ALLOW_ORIGINS` to the exact
-   origin used in your browser, such as `http://192.168.1.20:8088` or
-   `https://wealthfolio.example.com`. Do not use `*` with authentication.
+3. If you open Wealthfolio at a different address than
+   `http://homeassistant.local:8088`, change `WF_CORS_ALLOW_ORIGINS` to the
+   exact origin used in your browser, such as
+   `http://192.168.1.20:8088` or `https://wealthfolio.example.com`. Do not use
+   `*` with authentication.
 4. Start the app and open its web interface.
 
 When `WF_SECRET_KEY` is blank and no `WF_SECRET_KEY_FILE` is supplied in the
@@ -62,9 +64,17 @@ The feeder accepts YAML mappings with scalar values only. It rejects duplicate
 keys, invalid environment-variable names, malformed YAML, and attempts to
 override process-critical variables such as `PATH`. Guided app options are
 read from Home Assistant's `options.json` and take precedence over the same
-key in `environment.yaml`. An empty optional text option (such as the password
-hash or secret key) can be supplied through the extra file instead. Changes
-apply on restart, not live.
+key in `environment.yaml`. The **env_vars** app option also accepts a repeatable
+list of `name` and `value` entries for additional environment variables; it is
+applied before `environment.yaml`, so the file wins if both set the same name.
+Guided options still take precedence over both. An empty optional text option
+(such as the password hash or secret key) can be supplied through the extra
+file instead. Changes apply on restart, not live.
+
+The default `WF_CORS_ALLOW_ORIGINS` is `http://homeassistant.local:8088`.
+Because Wealthfolio requires an exact browser origin when authentication is
+enabled, replace this default if you use a different hostname, protocol, or
+port.
 
 ## Data locations and backup
 

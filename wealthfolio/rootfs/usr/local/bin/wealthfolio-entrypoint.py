@@ -135,7 +135,7 @@ def scalar_to_string(value, key):
 
 def load_app_options():
     if not OPTIONS_FILE.exists():
-        return {}
+        return {}, {}
     try:
         with OPTIONS_FILE.open("r", encoding="utf-8") as source:
             options = json.load(source)
@@ -143,6 +143,25 @@ def load_app_options():
         fail("Could not read the Home Assistant app options file.")
     if not isinstance(options, dict):
         fail("The Home Assistant app options file must contain a JSON object.")
+
+    raw_env_vars = options.get("env_vars", [])
+    if not isinstance(raw_env_vars, list):
+        fail("The env_vars app option must be a list.")
+    env_vars = {}
+    for entry in raw_env_vars:
+        if not isinstance(entry, dict):
+            fail("Each env_vars entry must contain a name and value.")
+        name = entry.get("name")
+        value = entry.get("value", "")
+        if not isinstance(name, str) or not ENV_NAME.fullmatch(name):
+            fail("An env_vars entry has an invalid environment variable name.")
+        if name in PROTECTED_NAMES or name.startswith(("LD_", "PYTHON")):
+            fail(f"{name} is reserved and cannot be set in env_vars.")
+        if not isinstance(value, str):
+            fail(f"The value for {name} in env_vars must be a string.")
+        if name in env_vars:
+            fail(f"env_vars contains more than one entry for {name}.")
+        env_vars[name] = value
 
     converted = {}
     for key in OPTION_NAMES:
@@ -163,7 +182,7 @@ def load_app_options():
             if not isinstance(value, str):
                 fail(f"{key} must be a string in the app options.")
             converted[key] = value
-    return converted
+    return converted, env_vars
 
 
 def load_extra_environment(initial_environment):
@@ -275,8 +294,10 @@ def main():
     except OSError:
         fail(f"Could not prepare persistent data directory {DATA_DIR}.")
 
-    app_options = load_app_options()
+    app_options, env_vars = load_app_options()
+    os.environ.update(env_vars)
     os.environ.update(app_options)
+    initial_environment.update(env_vars)
     initial_environment.update(app_options)
     count = load_extra_environment(initial_environment)
     validate_authentication()
