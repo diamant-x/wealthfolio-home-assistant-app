@@ -1,8 +1,9 @@
 # Wealthfolio Home Assistant app
 
-This app runs the official `wealthfolio/wealthfolio` container with persistent
-storage under `/data`. The app uses the official Wealthfolio 3.13.1 image as its
-base and supports Home Assistant `amd64` and `aarch64` systems.
+This app builds on the official `wealthfolio/wealthfolio:3.13.1` container,
+adding Home Assistant configuration support. Its custom image is published to
+GHCR and stores Wealthfolio data under `/data`. It supports Home Assistant
+`amd64` and `aarch64` systems.
 
 ## First start
 
@@ -34,10 +35,12 @@ previously encrypted provider credentials unrecoverable.
 
 ## Extra environment variables
 
-At startup, the app creates `/addon_configs/wealthfolio/environment.yaml`
-(visible inside the container as `/data/environment.yaml`) if it does not
-exist. Edit it with a Home Assistant file editor or another tool that can edit
-the add-on configuration directory, then restart Wealthfolio to apply changes.
+At startup, the app creates `environment.yaml` in the app configuration
+directory, mounted in the container at `/config/environment.yaml`. In Home
+Assistant OS, this is typically under
+`/app_configs/<repository-id>_wealthfolio/environment.yaml`. Edit it with a
+Home Assistant file editor or another tool that can edit app configuration
+files, then restart Wealthfolio to apply changes.
 
 Use a YAML mapping. String values containing YAML punctuation should be quoted:
 
@@ -57,25 +60,25 @@ and environment values are never written to the app log. Protect
 
 The feeder accepts YAML mappings with scalar values only. It rejects duplicate
 keys, invalid environment-variable names, malformed YAML, and attempts to
-override process-critical variables such as `PATH`. Guided app options take
-precedence over the same key in `environment.yaml`. An empty optional text
-option (such as the password hash or secret key) can be supplied through the
-extra file instead. Changes apply on restart, not live.
+override process-critical variables such as `PATH`. Guided app options are
+read from Home Assistant's `options.json` and take precedence over the same
+key in `environment.yaml`. An empty optional text option (such as the password
+hash or secret key) can be supplied through the extra file instead. Changes
+apply on restart, not live.
 
 ## Data locations and backup
 
-- Wealthfolio databases, profile data, its generated master key, and
-  `environment.yaml` persist in the add-on configuration directory
-  `/addon_configs/wealthfolio/`.
+- Wealthfolio databases, profile data, and its generated master key persist in
+  the app data directory.
+- `environment.yaml` persists separately in the app configuration directory.
 - The app maps this directory at `/data`; `WF_DATA_DIR` is `/data` and the
   default database is `/data/wealthfolio.db`.
 - The Home Assistant configuration directory is mounted read-only at
   `/homeassistant_config` so the feeder can resolve `!secret` references.
 
-Back up the complete `/addon_configs/wealthfolio/` directory and retain any
-secrets used by `environment.yaml`. Keep the backup private. When migrating,
-restore the directory, including `.wealthfolio-secret-key`, before starting
-the app.
+Back up the app data directory, including `.wealthfolio-secret-key`, and retain
+the app configuration file plus any referenced Home Assistant secrets. Keep
+these backups private. Restore them before starting the app on a new system.
 
 ## Network and authentication
 
@@ -88,10 +91,10 @@ original browser origin.
 
 ## Updating
 
-The repository's GitHub Actions workflow builds the app image for `amd64` and
-`aarch64` and publishes it to GHCR. GHCR creates the package as private on its
-first publish. Before installing the app, change the package visibility to
-**Public** in [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings)
+The repository's GitHub Actions workflow validates the app configuration, then
+builds the image for `amd64` and `aarch64` and publishes it to GHCR. GHCR creates
+the package as private on its first publish. Before installing the app, change
+the package visibility to **Public** in [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings)
 so Home Assistant can pull the image. Keep the image tag in this app's
 `config.yaml` and the version tag in the workflow synchronized when releasing
 a new app version.

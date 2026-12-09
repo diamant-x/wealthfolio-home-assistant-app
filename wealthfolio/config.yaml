@@ -1,7 +1,7 @@
 name: Wealthfolio
 slug: wealthfolio
 description: Private, local-first personal finance and portfolio tracker
-version: 0.1.0
+version: 0.1.1
 image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
 url: https://wealthfolio.app
 startup: services
@@ -16,8 +16,12 @@ ports_description:
   8088/tcp: Wealthfolio web interface
 webui: http://[HOST]:[PORT:8088]
 map:
-  - type: addon_config
+  - type: data
     path: /data
+    read_only: false
+  - type: app_config
+    path: /config
+    read_only: false
   - type: homeassistant_config
     path: /homeassistant_config
     read_only: true

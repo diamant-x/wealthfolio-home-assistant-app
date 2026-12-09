@@ -16,6 +16,17 @@ permissions:
   packages: write
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Lint Home Assistant app configuration
+        uses: frenck/action-app-linter@v3.0.0
+        with:
+          path: ./wealthfolio
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -43,7 +54,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=0.1.0,enable={{is_default_branch}}
+            type=raw,value=0.1.1,enable={{is_default_branch}}
             type=semver,pattern={{version}}
 
       - name: Build and publish multi-architecture image
@@ -54,5 +65,9 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: |
+            manifest:io.hass.type=app
+            manifest:io.hass.name=Wealthfolio
+            manifest:io.hass.version=0.1.1
           cache-from: type=gha
           cache-to: type=gha,mode=max

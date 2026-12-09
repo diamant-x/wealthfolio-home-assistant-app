@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import base64
+import json
 import os
 import re
 import secrets
@@ -11,7 +12,8 @@ import yaml
 
 
 DATA_DIR = Path("/data")
-ENV_FILE = DATA_DIR / "environment.yaml"
+OPTIONS_FILE = DATA_DIR / "options.json"
+ENV_FILE = Path("/config/environment.yaml")
 SECRETS_FILE = Path("/homeassistant_config/secrets.yaml")
 SERVER = "/usr/local/bin/wealthfolio-server"
 APP_UID = 1000
@@ -131,6 +133,39 @@ def scalar_to_string(value, key):
     fail(f"{key} must have a scalar value.")
 
 
+def load_app_options():
+    if not OPTIONS_FILE.exists():
+        return {}
+    try:
+        with OPTIONS_FILE.open("r", encoding="utf-8") as source:
+            options = json.load(source)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        fail("Could not read the Home Assistant app options file.")
+    if not isinstance(options, dict):
+        fail("The Home Assistant app options file must contain a JSON object.")
+
+    converted = {}
+    for key in OPTION_NAMES:
+        if key not in options:
+            continue
+        value = options[key]
+        if key == "WF_AUTH_REQUIRED":
+            if not isinstance(value, bool):
+                fail(f"{key} must be a boolean in the app options.")
+            converted[key] = "true" if value else "false"
+        elif key == "WF_AUTH_TOKEN_TTL_MINUTES":
+            if not isinstance(value, int) or isinstance(value, bool):
+                fail(f"{key} must be an integer in the app options.")
+            if not 1 <= value <= 10080:
+                fail(f"{key} must be between 1 and 10080.")
+            converted[key] = str(value)
+        else:
+            if not isinstance(value, str):
+                fail(f"{key} must be a string in the app options.")
+            converted[key] = value
+    return converted
+
+
 def load_extra_environment(initial_environment):
     if ENV_FILE.is_symlink():
         fail("environment.yaml must not be a symbolic link.")
@@ -240,6 +275,9 @@ def main():
     except OSError:
         fail(f"Could not prepare persistent data directory {DATA_DIR}.")
 
+    app_options = load_app_options()
+    os.environ.update(app_options)
+    initial_environment.update(app_options)
     count = load_extra_environment(initial_environment)
     validate_authentication()
     ensure_master_key()
