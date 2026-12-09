@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Lint Home Assistant app configuration
-        uses: frenck/action-app-linter@v3.0.0
+        uses: frenck/action-app-linter@v2.21.3
         with:
           path: ./wealthfolio
 
