@@ -5,7 +5,6 @@ version: 0.1.1
 image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
 url: https://wealthfolio.app
 startup: services
-boot: auto
 init: false
 arch:
   - amd64
