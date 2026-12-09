@@ -79,10 +79,12 @@ original browser origin.
 ## Updating
 
 The repository's GitHub Actions workflow builds the app image for `amd64` and
-`aarch64` and publishes it to GHCR. On first publish, it also sets the package
-visibility to public so Home Assistant can pull the image. Keep the image tag
-in this app's `config.yaml` and the version tag in the workflow synchronized
-when releasing a new app version.
+`aarch64` and publishes it to GHCR. GHCR creates the package as private on its
+first publish. Before installing the app, change the package visibility to
+**Public** in [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings)
+so Home Assistant can pull the image. Keep the image tag in this app's
+`config.yaml` and the version tag in the workflow synchronized when releasing
+a new app version.
 
 The base Wealthfolio image is pinned in the app Dockerfile. Review upstream
 release notes before changing `WEALTHFOLIO_VERSION`; never replace or reset the

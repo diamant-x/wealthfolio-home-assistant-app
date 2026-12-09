@@ -20,6 +20,10 @@ variables, secrets, storage, and security guidance.
 The app image publishes multi-architecture builds for `amd64` and `aarch64`.
 The web interface uses TCP port 8088.
 
+On the first build, GitHub Container Registry creates the image package as
+private. Before installing the app, change the package visibility to **Public**
+in [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings).
+
 ## Repository layout
 
 - `repository.yaml`: Home Assistant source manifest.
