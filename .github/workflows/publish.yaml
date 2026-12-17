@@ -54,7 +54,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=1.0.0,enable={{is_default_branch}}
+            type=raw,value=1.0.1,enable={{is_default_branch}}
             type=semver,pattern={{version}}
 
       - name: Build and publish multi-architecture image
@@ -62,12 +62,17 @@ jobs:
         with:
           context: wealthfolio
           platforms: linux/amd64,linux/arm64
+          build-args: |
+            CONNECT_AUTH_URL=${{ vars.CONNECT_AUTH_URL }}
+            CONNECT_AUTH_PUBLISHABLE_KEY=${{ vars.CONNECT_AUTH_PUBLISHABLE_KEY }}
+          secrets: |
+            connect-storage-hosts=${{ secrets.CONNECT_STORAGE_ALLOWED_HOSTS }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: |
             manifest:io.hass.type=app
             manifest:io.hass.name=FolioHome
-            manifest:io.hass.version=1.0.0
+            manifest:io.hass.version=1.0.1
           cache-from: type=gha
           cache-to: type=gha,mode=max

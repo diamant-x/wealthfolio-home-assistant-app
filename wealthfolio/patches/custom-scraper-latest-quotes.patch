@@ -1,0 +1,354 @@
+diff --git a/crates/core/src/quotes/custom_scraper_provider.rs b/crates/core/src/quotes/custom_scraper_provider.rs
+index b6e05e3..5fbb621 100644
+--- a/crates/core/src/quotes/custom_scraper_provider.rs
++++ b/crates/core/src/quotes/custom_scraper_provider.rs
+@@ -569,7 +569,64 @@ impl MarketDataProvider for CustomScraperProvider {
+                     )
+                     .await
+                 {
+-                    Ok(quotes) => return Ok(quotes),
++                    Ok(mut quotes) => {
++                        let today = Utc::now().date_naive();
++                        let newest_historical_date = quotes
++                            .iter()
++                            .map(|quote| quote.timestamp.date_naive())
++                            .max();
++
++                        if end.date_naive() >= today
++                            && newest_historical_date.is_some_and(|date| date < today)
++                        {
++                            match self.find_sources(context, "latest") {
++                                Ok(sources) => {
++                                    let mut latest_quote = None;
++                                    for source in &sources {
++                                        let latest_symbol =
++                                            Self::resolve_symbol(context, source, &symbol);
++                                        match self
++                                            .fetch_from_source(
++                                                source,
++                                                &latest_symbol,
++                                                currency_hint,
++                                                Some(context),
++                                            )
++                                            .await
++                                        {
++                                            Ok(quote) => {
++                                                latest_quote = Some(quote);
++                                                break;
++                                            }
++                                            Err(error) => {
++                                                debug!(
++                                                    "CustomScraper [{}]: latest fetch failed for '{}': {}",
++                                                    source.provider_id, latest_symbol, error
++                                                );
++                                            }
++                                        }
++                                    }
++
++                                    if let Some(quote) = latest_quote {
++                                        append_latest_quote(&mut quotes, quote);
++                                    } else {
++                                        debug!(
++                                            "CustomScraper: no latest source succeeded for '{}'",
++                                            symbol
++                                        );
++                                    }
++                                }
++                                Err(error) => {
++                                    debug!(
++                                        "CustomScraper: latest source lookup failed for '{}': {}",
++                                        symbol, error
++                                    );
++                                }
++                            }
++                        }
++
++                        return Ok(quotes);
++                    }
+                     Err(e) => {
+                         log::debug!(
+                             "CustomScraper [{}]: historical failed for '{}': {}",
+@@ -627,6 +684,29 @@ impl MarketDataProvider for CustomScraperProvider {
+     }
+ }
+ 
++fn append_latest_quote(quotes: &mut Vec<MarketQuote>, latest: MarketQuote) {
++    let latest_date = latest.timestamp.date_naive();
++    let newest_historical_date = quotes
++        .iter()
++        .map(|quote| quote.timestamp.date_naive())
++        .max();
++
++    if newest_historical_date.is_some_and(|date| latest_date < date) {
++        return;
++    }
++
++    if let Some(existing) = quotes
++        .iter_mut()
++        .find(|quote| quote.timestamp.date_naive() == latest_date)
++    {
++        if latest.timestamp > existing.timestamp {
++            *existing = latest;
++        }
++    } else {
++        quotes.push(latest);
++    }
++}
++
+ impl CustomScraperProvider {
+     /// Find candidate sources for the given kind.
+     /// If the security is assigned to a custom provider, returns that provider's source.
+@@ -1221,7 +1301,12 @@ mod tests {
+     use super::*;
+     use crate::custom_provider::model::HttpMethod;
+     use std::borrow::Cow;
++    use std::collections::HashMap;
+     use std::sync::Arc;
++    use std::sync::Mutex as StdMutex;
++    use tokio::io::{AsyncReadExt, AsyncWriteExt};
++    use tokio::net::TcpListener;
++    use tokio::task::JoinHandle;
+     use wealthfolio_market_data::{InstrumentId, ProviderOverrides, QuoteIdentifiers};
+ 
+     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+@@ -1489,6 +1574,240 @@ mod tests {
+         }
+     }
+ 
++    fn custom_scraper_with_sources(sources: Vec<CustomProviderSource>) -> CustomScraperProvider {
++        let repo = Arc::new(MockCustomProviderRepository {
++            providers: vec![crate::custom_provider::CustomProviderWithSources {
++                id: "test".to_string(),
++                name: "Test".to_string(),
++                description: String::new(),
++                enabled: true,
++                priority: 1,
++                use_as_fallback: false,
++                sources,
++            }],
++        });
++        CustomScraperProvider::new(repo, Arc::new(MockSecretStore))
++    }
++
++    fn dated_json_source(kind: &str, url: &str) -> CustomProviderSource {
++        let mut source = source_with_url("test", kind, url);
++        source.date_path = Some("$.date".to_string());
++        source
++    }
++
++    async fn mock_http_server(
++        responses: &[(&str, &str)],
++    ) -> (String, Arc<StdMutex<Vec<String>>>, JoinHandle<()>) {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let address = listener.local_addr().unwrap();
++        let responses: HashMap<String, String> = responses
++            .iter()
++            .map(|(path, body)| (path.to_string(), body.to_string()))
++            .collect();
++        let requested_paths = Arc::new(StdMutex::new(Vec::new()));
++        let server_paths = Arc::clone(&requested_paths);
++
++        let server = tokio::spawn(async move {
++            loop {
++                let Ok((mut stream, _)) = listener.accept().await else {
++                    break;
++                };
++                let mut request = [0; 2048];
++                let Ok(bytes_read) = stream.read(&mut request).await else {
++                    continue;
++                };
++                let path = String::from_utf8_lossy(&request[..bytes_read])
++                    .lines()
++                    .next()
++                    .and_then(|line| line.split_whitespace().nth(1))
++                    .unwrap_or("/")
++                    .to_string();
++                server_paths.lock().unwrap().push(path.clone());
++
++                let body = responses.get(&path).map(String::as_str).unwrap_or("{}");
++                let response = format!(
++                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
++                    body.len(),
++                    body
++                );
++                if stream.write_all(response.as_bytes()).await.is_err() {
++                    break;
++                }
++            }
++        });
++
++        (format!("http://{address}"), requested_paths, server)
++    }
++
++    fn equity_instrument() -> ProviderInstrument {
++        ProviderInstrument::EquitySymbol {
++            symbol: Arc::from("AAPL"),
++        }
++    }
++
++    fn quote_at(timestamp: DateTime<Utc>, close: i64) -> MarketQuote {
++        MarketQuote::new(
++            timestamp,
++            Decimal::from(close),
++            "USD".to_string(),
++            "test".to_string(),
++        )
++    }
++
++    #[tokio::test]
++    async fn historical_quotes_append_latest_when_history_lags_today() {
++        let today = Utc::now().date_naive();
++        let yesterday = today.pred_opt().unwrap();
++        let today_text = today.format("%Y-%m-%d").to_string();
++        let yesterday_text = yesterday.format("%Y-%m-%d").to_string();
++        let historical_body = format!(r#"{{"price": 100, "date": "{yesterday_text}"}}"#);
++        let latest_body = format!(r#"{{"price": 101, "date": "{today_text}"}}"#);
++        let (base_url, requested_paths, server) =
++            mock_http_server(&[("/historical", &historical_body), ("/latest", &latest_body)]).await;
++
++        let provider = custom_scraper_with_sources(vec![
++            dated_json_source("historical", &format!("{base_url}/historical")),
++            dated_json_source("latest", &format!("{base_url}/latest")),
++        ]);
++        let context = equity_context(Some("test"));
++        let end = Utc::now() + chrono::Duration::hours(1);
++        let quotes = provider
++            .get_historical_quotes(
++                &context,
++                equity_instrument(),
++                Utc::now() - chrono::Duration::days(30),
++                end,
++            )
++            .await
++            .unwrap();
++        server.abort();
++
++        assert_eq!(
++            *requested_paths.lock().unwrap(),
++            ["/historical".to_string(), "/latest".to_string()]
++        );
++        assert_eq!(quotes.len(), 2);
++        assert_eq!(quotes[0].timestamp.date_naive(), yesterday);
++        assert_eq!(quotes[0].close, Decimal::from(100));
++        assert_eq!(quotes[1].timestamp.date_naive(), today);
++        assert_eq!(quotes[1].close, Decimal::from(101));
++    }
++
++    #[tokio::test]
++    async fn latest_source_failure_keeps_historical_quotes() {
++        let yesterday = Utc::now().date_naive().pred_opt().unwrap();
++        let historical_body = format!(
++            r#"{{"price": 100, "date": "{}"}}"#,
++            yesterday.format("%Y-%m-%d")
++        );
++        let (base_url, requested_paths, server) =
++            mock_http_server(&[("/historical", &historical_body), ("/latest", "{}")]).await;
++        let provider = custom_scraper_with_sources(vec![
++            dated_json_source("historical", &format!("{base_url}/historical")),
++            dated_json_source("latest", &format!("{base_url}/latest")),
++        ]);
++
++        let quotes = provider
++            .get_historical_quotes(
++                &equity_context(Some("test")),
++                equity_instrument(),
++                Utc::now() - chrono::Duration::days(30),
++                Utc::now() + chrono::Duration::hours(1),
++            )
++            .await
++            .unwrap();
++        server.abort();
++
++        assert_eq!(
++            *requested_paths.lock().unwrap(),
++            ["/historical".to_string(), "/latest".to_string()]
++        );
++        assert_eq!(quotes.len(), 1);
++        assert_eq!(quotes[0].close, Decimal::from(100));
++    }
++
++    #[tokio::test]
++    async fn missing_latest_source_keeps_historical_quotes() {
++        let yesterday = Utc::now().date_naive().pred_opt().unwrap();
++        let historical_body = format!(
++            r#"{{"price": 100, "date": "{}"}}"#,
++            yesterday.format("%Y-%m-%d")
++        );
++        let (base_url, requested_paths, server) =
++            mock_http_server(&[("/historical", &historical_body)]).await;
++        let provider = custom_scraper_with_sources(vec![dated_json_source(
++            "historical",
++            &format!("{base_url}/historical"),
++        )]);
++
++        let quotes = provider
++            .get_historical_quotes(
++                &equity_context(Some("test")),
++                equity_instrument(),
++                Utc::now() - chrono::Duration::days(30),
++                Utc::now() + chrono::Duration::hours(1),
++            )
++            .await
++            .unwrap();
++        server.abort();
++
++        assert_eq!(
++            *requested_paths.lock().unwrap(),
++            ["/historical".to_string()]
++        );
++        assert_eq!(quotes.len(), 1);
++        assert_eq!(quotes[0].close, Decimal::from(100));
++    }
++
++    #[test]
++    fn latest_quote_deduplicates_same_utc_date_and_keeps_later_timestamp() {
++        let date = ymd(2026, 12, 16);
++        let historical_timestamp = date.and_hms_opt(12, 0, 0).unwrap().and_utc();
++        let latest_timestamp = date.and_hms_opt(16, 0, 0).unwrap().and_utc();
++        let mut quotes = vec![quote_at(historical_timestamp, 100)];
++
++        append_latest_quote(&mut quotes, quote_at(latest_timestamp, 101));
++
++        assert_eq!(quotes.len(), 1);
++        assert_eq!(quotes[0].timestamp, latest_timestamp);
++        assert_eq!(quotes[0].close, Decimal::from(101));
++    }
++
++    #[tokio::test]
++    async fn historical_end_before_today_does_not_fetch_latest() {
++        let today = Utc::now().date_naive();
++        let historical_date = today - chrono::Duration::days(2);
++        let historical_body = format!(
++            r#"{{"price": 100, "date": "{}"}}"#,
++            historical_date.format("%Y-%m-%d")
++        );
++        let (base_url, requested_paths, server) =
++            mock_http_server(&[("/historical", &historical_body)]).await;
++        let provider = custom_scraper_with_sources(vec![
++            dated_json_source("historical", &format!("{base_url}/historical")),
++            dated_json_source("latest", &format!("{base_url}/latest")),
++        ]);
++        let end_date = today.pred_opt().unwrap();
++        let end = Utc.from_utc_datetime(&end_date.and_hms_opt(23, 59, 59).unwrap());
++
++        let quotes = provider
++            .get_historical_quotes(
++                &equity_context(Some("test")),
++                equity_instrument(),
++                end - chrono::Duration::days(30),
++                end,
++            )
++            .await
++            .unwrap();
++        server.abort();
++
++        assert_eq!(
++            *requested_paths.lock().unwrap(),
++            ["/historical".to_string()]
++        );
++        assert_eq!(quotes.len(), 1);
++    }
++
+     #[test]
+     fn find_sources_skips_assigned_only_providers_for_unassigned_assets() {
+         let repo = Arc::new(MockCustomProviderRepository {

@@ -41,9 +41,11 @@ package as private. Before installing, change its visibility to **Public** in
 [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings).
 
 When releasing, keep the app version, image metadata, workflow tags, and
-changelog synchronized. The base Wealthfolio image version is pinned in the
-app Dockerfile; review upstream release notes before changing it and preserve
-the persistent data directory during updates.
+changelog synchronized. The upstream Wealthfolio version is pinned in the app
+Dockerfile; its matching source tag is patched and built into the image, while
+the upstream runtime image remains the base. Review upstream changes and
+confirm the patch applies before updating that version. Preserve the
+persistent data directory during updates.
 
 ## Repository layout
 
@@ -52,8 +54,8 @@ the persistent data directory during updates.
   and app-configuration mappings.
 - `wealthfolio/translations/en.yaml`: user-facing labels and descriptions for
   the Configuration view.
-- `wealthfolio/Dockerfile`: adds the configuration feeder to the official
-  Wealthfolio image.
+- `wealthfolio/Dockerfile`: builds the patched server from pinned upstream
+  source and adds the configuration feeder to the official runtime image.
 - `wealthfolio/rootfs/usr/local/bin/wealthfolio-entrypoint.py`: validates and
   loads extra environment variables, then starts Wealthfolio as its
   unprivileged runtime user.
