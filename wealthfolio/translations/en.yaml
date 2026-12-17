@@ -1,0 +1,28 @@
+configuration:
+  WF_AUTH_REQUIRED:
+    name: Require authentication
+    description: Require password or OIDC authentication to access the app.
+  WF_AUTH_PASSWORD_HASH:
+    name: Password hash
+    description: Complete Argon2id PHC hash for password login.
+  WF_CORS_ALLOW_ORIGINS:
+    name: Allowed browser origins
+    description: Exact comma-separated browser origins, including scheme and port.
+  WF_AUTH_TOKEN_TTL_MINUTES:
+    name: Authentication token lifetime
+    description: Token lifetime in minutes, from 1 to 10080.
+  WF_SECRET_KEY:
+    name: Encryption key
+    description: Optional key override; leave blank to use the persistent generated key.
+  env_vars:
+    name: Additional environment variables
+    description: Add one name and value for each extra variable. Preferred for OIDC settings.
+    fields:
+      name:
+        name: Variable name
+        description: Environment variable name, such as WF_OIDC_ISSUER_URL.
+      value:
+        name: Value
+        description: Text value for this environment variable.
+network:
+  8088/tcp: FolioHome web interface (not used with Home Assistant ingress)

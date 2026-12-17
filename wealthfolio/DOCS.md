@@ -1,59 +1,99 @@
-# Wealthfolio Home Assistant app
+# FolioHome
 
-This app builds on the official `wealthfolio/wealthfolio:3.13.1` container,
-adding Home Assistant configuration support. Its custom image is published to
-GHCR and stores Wealthfolio data under `/data`. It supports Home Assistant
-`amd64` and `aarch64` systems.
+**Based on [Wealthfolio](https://wealthfolio.app/).** FolioHome is an
+independently maintained Home Assistant app that packages the official
+Wealthfolio container with Home Assistant configuration and persistent storage.
+It is not affiliated with or endorsed by the Wealthfolio project. “Wealthfolio”
+is a trademark of Teymz Inc.
+
+The app publishes its web interface through Home Assistant's port mapping by
+default and does not use Home Assistant ingress. You can disable the published
+port when it is not needed, or put access behind a reverse proxy. Configure
+authentication before exposing the service beyond a trusted local network.
 
 ## First start
 
-1. Install the app and open **Configuration** before starting it. Authentication
-   is enabled by default, so provide either a password hash or OIDC settings.
-2. For password login, set `WF_AUTH_PASSWORD_HASH` to an Argon2id PHC hash. To
-   generate one with the `argon2` CLI and OpenSSL, enter your password at the
-   hidden prompt:
+1. Install the app and open **Configuration** before starting it.
+2. Authentication is enabled by default. Choose one of these methods:
+   - **Password:** generate a complete Argon2id PHC hash and paste it into
+     **Password hash** (`WF_AUTH_PASSWORD_HASH`).
+   - **OIDC:** use the repeatable **Additional environment variables**
+     (`env_vars`) list described below to add the OIDC settings required by
+     Wealthfolio, including the issuer URL and client ID. Configure the matching
+     callback URL at your identity provider:
+     `https://<your-host>/api/v1/auth/oidc/callback`.
+3. Set **Allowed browser origins** (`WF_CORS_ALLOW_ORIGINS`) to the exact
+   origin you will use, including protocol, hostname, and port, but not a path.
+   The default is `http://homeassistant.local:8088`. Do not use `*` while
+   authentication is enabled.
+4. Save the settings, start the app, and open the web interface.
 
-   ```bash
-   read -r -s -p "Password: " WF_PASSWORD; printf '\n'
-   printf '%s' "$WF_PASSWORD" | argon2 "$(openssl rand -hex 16)" -id -e
-   unset WF_PASSWORD
-   ```
+For password login, generate a hash with the `argon2` CLI and OpenSSL. Enter
+your password at the hidden prompt:
 
-   Copy the entire resulting hash to the app option. It must be a complete
-   Argon2id PHC string, with a version, parameters, salt, and digest; its shape
-   is `$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>`. A fragment that only
-   starts with `$argon2id$` is not a valid hash. Paste the generated value
-   directly into the Home Assistant app option; Docker Compose dollar-sign
-   escaping does not apply. If setting it in `environment.yaml` instead, quote
-   the complete value as a YAML string, for example
-   `WF_AUTH_PASSWORD_HASH: "$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>"`.
-   OIDC users should add the required OIDC variables to `environment.yaml` and
-   configure the redirect URL at their identity provider.
-3. If you open Wealthfolio at a different address than
-   `http://homeassistant.local:8088`, change `WF_CORS_ALLOW_ORIGINS` to the
-   exact origin used in your browser, such as
-   `http://192.168.1.20:8088` or `https://wealthfolio.example.com`. Do not use
-   `*` with authentication.
-4. Start the app and open its web interface.
+```bash
+read -r -s -p "Password: " WF_PASSWORD; printf '\n'
+printf '%s' "$WF_PASSWORD" | argon2 "$(openssl rand -hex 16)" -id -e
+unset WF_PASSWORD
+```
 
-When `WF_SECRET_KEY` is blank and no `WF_SECRET_KEY_FILE` is supplied in the
-extra environment file, the app generates a random 32-byte key and keeps it in
-`/data/.wealthfolio-secret-key`. This key is required to decrypt saved provider
-credentials and sign sessions. Preserve it in backups; losing it makes
-previously encrypted provider credentials unrecoverable.
+Copy the entire output, including its version, parameters, salt, and digest.
+A value that only starts with `$argon2id$` is not a complete hash.
 
-## Extra environment variables
+## Configuration options
 
-At startup, the app creates `environment.yaml` in the app configuration
-directory, mounted in the container at `/config/environment.yaml`. In Home
-Assistant OS, this is typically under
-`/app_configs/<repository-id>_wealthfolio/environment.yaml`. Edit it with a
-Home Assistant file editor or another tool that can edit app configuration
-files, then restart Wealthfolio to apply changes.
+The **Configuration** tab contains guided settings for the common options:
 
-Use a YAML mapping. String values containing YAML punctuation should be quoted.
-For example, quote the complete generated password hash; the quotes are YAML
-syntax, and no Docker Compose `$` escaping is needed:
+| Setting | Purpose | Default / format |
+| --- | --- | --- |
+| Require authentication (`WF_AUTH_REQUIRED`) | Require password or OIDC authentication. | Enabled |
+| Password hash (`WF_AUTH_PASSWORD_HASH`) | Argon2id PHC hash for password login. | Blank; configure this or OIDC when authentication is required. |
+| Allowed browser origins (`WF_CORS_ALLOW_ORIGINS`) | Exact comma-separated browser origins allowed by Wealthfolio. | `http://homeassistant.local:8088`; use the browser's actual origin. |
+| Authentication token lifetime (`WF_AUTH_TOKEN_TTL_MINUTES`) | Token lifetime in minutes. | `60`; integer from 1 to 10080. |
+| Encryption key (`WF_SECRET_KEY`) | Optional encryption key override. | Blank; a persistent key is generated automatically. |
+| Additional environment variables (`env_vars`) | Repeatable list of extra variable names and values, including OIDC settings. | Add one item for each variable. |
+
+### Preferred way to set environment variables
+
+Use the repeatable **Additional environment variables** list in the Home
+Assistant app's **Configuration** view. Select **Add item**, enter the
+environment variable `name` and `value`, and repeat for each variable. For
+example, add separate items for `WF_OIDC_ISSUER_URL`,
+`WF_OIDC_CLIENT_ID`, `WF_OIDC_REDIRECT_URL`, and any other settings required by
+your Wealthfolio identity-provider setup. Save and restart the app to apply
+changes.
+
+This list is the preferred method for environment variables; editing
+`environment.yaml` is an advanced fallback, not the normal setup path.
+
+### How values take precedence
+
+- The guided fields for `WF_AUTH_REQUIRED`, `WF_AUTH_PASSWORD_HASH`,
+  `WF_CORS_ALLOW_ORIGINS`, `WF_AUTH_TOKEN_TTL_MINUTES`, and `WF_SECRET_KEY`
+  override matching values from `environment.yaml` when the guided value is
+  non-empty. The authentication toggle always overrides the file.
+- For other environment variables, a value in `environment.yaml` overrides the
+  same name in the repeatable `env_vars` list.
+- A blank optional guided text field does not replace a value set in
+  `environment.yaml`.
+- Changes take effect after restart, not immediately.
+
+For example, an OIDC issuer entered in both the `env_vars` list and
+`environment.yaml` will use the file's value. A non-empty guided password hash
+will take precedence over a hash in the file.
+
+## Advanced: `environment.yaml` and Home Assistant secrets
+
+Use this file only if you need YAML-based configuration for an existing setup,
+migration, or a Home Assistant `!secret` reference. At startup, the app creates
+`environment.yaml` in its app configuration directory, mounted inside the
+container at `/config/environment.yaml`. In Home Assistant OS it is typically
+under `/app_configs/<repository-id>_wealthfolio/environment.yaml`. Edit it
+with a file editor or another tool that can access app configuration files,
+then restart the app.
+
+Use a YAML mapping with scalar values. Quote strings containing YAML
+punctuation, including generated password hashes:
 
 ```yaml
 WF_OIDC_ISSUER_URL: "https://login.example.com"
@@ -63,69 +103,89 @@ WF_OIDC_ALLOWED_EMAILS: "you@example.com"
 WF_AUTH_PASSWORD_HASH: "$argon2id$v=19$m=...,t=...,p=...$<salt>$<digest>"
 ```
 
-The hash above shows the PHC structure only; generate a real hash with the
-command in [First start](#first-start). Alternatively, use the `!secret`
-example below.
+The hash above shows the PHC structure only; generate a real hash using the
+command in [First start](#first-start). Docker Compose dollar-sign escaping
+does not apply.
+
+The file also supports references to top-level Home Assistant
+`/config/secrets.yaml`:
 
 ```yaml
 WF_AUTH_PASSWORD_HASH: !secret wealthfolio_password_hash
 ```
 
-`!secret` references are resolved from the top-level Home Assistant
-`/config/secrets.yaml` file. The app maps Home Assistant configuration
-read-only for this purpose; it does not write to that directory. Secret values
-and environment values are never written to the app log. Protect
-`environment.yaml` and `secrets.yaml` as credential files.
-
-The feeder accepts YAML mappings with scalar values only. It rejects duplicate
-keys, invalid environment-variable names, malformed YAML, and attempts to
-override process-critical variables such as `PATH`. Guided app options are
-read from Home Assistant's `options.json` and take precedence over the same
-key in `environment.yaml`. The **env_vars** app option also accepts a repeatable
-list of `name` and `value` entries for additional environment variables; it is
-applied before `environment.yaml`, so the file wins if both set the same name.
-Guided options still take precedence over both. An empty optional text option
-(such as the password hash or secret key) can be supplied through the extra
-file instead. Changes apply on restart, not live.
-
-The default `WF_CORS_ALLOW_ORIGINS` is `http://homeassistant.local:8088`.
-Because Wealthfolio requires an exact browser origin when authentication is
-enabled, replace this default if you use a different hostname, protocol, or
-port.
-
-## Data locations and backup
-
-- Wealthfolio databases, profile data, and its generated master key persist in
-  the app data directory.
-- `environment.yaml` persists separately in the app configuration directory.
-- The app maps this directory at `/data`; `WF_DATA_DIR` is `/data` and the
-  default database is `/data/wealthfolio.db`.
-- The Home Assistant configuration directory is mounted read-only at
-  `/homeassistant_config` so the feeder can resolve `!secret` references.
-
-Back up the app data directory, including `.wealthfolio-secret-key`, and retain
-the app configuration file plus any referenced Home Assistant secrets. Keep
-these backups private. Restore them before starting the app on a new system.
+The app maps the Home Assistant configuration directory read-only to resolve
+these references; it never writes to that directory. Protect both files as
+credential files. The loader accepts YAML mappings with scalar values only and
+rejects duplicate keys, invalid variable names, malformed YAML, and attempts
+to set process-critical variables such as `PATH`. Do not use the YAML file as
+the normal configuration interface; Home Assistant does not validate these
+values through the Configuration form.
 
 ## Network and authentication
 
-The app publishes TCP port 8088 and does not use Home Assistant ingress. When
-authentication is disabled, any device that can reach this port may access
-Wealthfolio. Restrict network access or enable password/OIDC authentication and
-configure the matching CORS origin before exposing it through a proxy or over
-the internet. Configure the reverse proxy to use HTTPS and preserve the
-original browser origin.
+The app maps container port 8088 by default and does not use Home Assistant
+ingress. Disable the port mapping in the app's network settings if direct
+access is not needed. Alternatively, configure a reverse proxy to gate access;
+use HTTPS and preserve the original browser origin. The app's authentication
+still needs to be configured unless an equivalent access-control layer is
+deliberately provided.
+
+When authentication is disabled, any device that can reach the published port
+or proxy can access the web interface. When authentication is enabled,
+`WF_CORS_ALLOW_ORIGINS` must exactly match the browser origin (scheme, hostname,
+and port). Update it if any of those change. Do not use `*` with authentication.
+
+## Data locations and backups
+
+- Databases, profile data, and the generated master key persist in app data at
+  `/data`; the default database is `/data/wealthfolio.db`.
+- When `WF_SECRET_KEY` and `WF_SECRET_KEY_FILE` are not set, the app generates
+  a 32-byte key at `/data/.wealthfolio-secret-key`.
+- Guided settings and the repeatable `env_vars` list are stored as Home
+  Assistant app options.
+- `environment.yaml` is stored separately in the app configuration directory.
+- Home Assistant's configuration directory is mounted read-only at
+  `/homeassistant_config` for `!secret` resolution.
+
+Back up the app data directory, including `.wealthfolio-secret-key`, as well as
+the app configuration and any referenced Home Assistant secrets. Losing the
+master key makes previously encrypted provider credentials unrecoverable. Keep
+backups private and restore them before starting the app on a new system.
 
 ## Updating
 
-The repository's GitHub Actions workflow validates the app configuration, then
-builds the image for `amd64` and `aarch64` and publishes it to GHCR. GHCR creates
-the package as private on its first publish. Before installing the app, change
-the package visibility to **Public** in [the package settings](https://github.com/users/diamant-x/packages/container/wealthfolio-home-assistant-app/settings)
-so Home Assistant can pull the image. Keep the image tag in this app's
-`config.yaml` and the version tag in the workflow synchronized when releasing
-a new app version.
+The app uses a pinned version of the official Wealthfolio container. Check the
+[upstream Wealthfolio project](https://github.com/wealthfolio/wealthfolio) for
+release information. Do not replace or reset the persistent data directory
+during an update.
 
-The base Wealthfolio image is pinned in the app Dockerfile. Review upstream
-release notes before changing `WEALTHFOLIO_VERSION`; never replace or reset the
-persistent data directory during an update.
+## Troubleshooting
+
+- **The app stops because authentication is not configured:** with
+  `WF_AUTH_REQUIRED` enabled, set a complete password hash or provide both
+  `WF_OIDC_ISSUER_URL` and `WF_OIDC_CLIENT_ID`. Check the **Configuration**
+  view and restart.
+- **Authentication fails due to an origin error:** set
+  `WF_CORS_ALLOW_ORIGINS` to the exact browser origin, including protocol and
+  port, without a path. Avoid `*`; save and restart.
+- **An environment-variable entry is rejected:** give each variable a valid
+  unique name and a text value. Do not set protected process variables such as
+  `PATH`, or names beginning with `LD_` or `PYTHON`. Correct the repeatable list
+  and restart.
+- **The app reports invalid YAML or a missing secret:** validate
+  `environment.yaml` as a mapping with unique string keys and scalar values.
+  Check that every `!secret` name exists as a plain scalar in Home Assistant's
+  `secrets.yaml`, then restart.
+- **The app reports it cannot read its options or configuration file:** avoid
+  manually editing Home Assistant's generated `options.json`; use the
+  Configuration view. Check file access and restart after correction.
+- **The master key is invalid or both key settings are present:** set only one
+  of `WF_SECRET_KEY` and `WF_SECRET_KEY_FILE`. If using the generated key,
+  restore the intact `/data/.wealthfolio-secret-key` from backup rather than
+  deleting it; restart after correction.
+
+For app packaging or Home Assistant integration issues, use the
+[Home Assistant Apps by diamant-x repository](https://github.com/diamant-x/wealthfolio-home-assistant-app).
+For issues in Wealthfolio itself, use the
+[upstream Wealthfolio project](https://github.com/wealthfolio/wealthfolio).

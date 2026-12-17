@@ -1,9 +1,9 @@
-name: Wealthfolio
+name: FolioHome
 slug: wealthfolio
-description: Private, local-first personal finance and portfolio tracker
+description: Independent Home Assistant app based on Wealthfolio for private, local-first personal finance
 version: 1.0.0
 image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
-url: https://wealthfolio.app
+url: https://github.com/diamant-x/wealthfolio-home-assistant-app
 startup: services
 init: false
 arch:
@@ -12,7 +12,7 @@ arch:
 ports:
   8088/tcp: 8088
 ports_description:
-  8088/tcp: Wealthfolio web interface
+  8088/tcp: FolioHome web interface
 webui: http://[HOST]:[PORT:8088]
 map:
   - type: data
