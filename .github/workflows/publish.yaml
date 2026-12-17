@@ -67,7 +67,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           annotations: |
             manifest:io.hass.type=app
-            manifest:io.hass.name=Wealthfolio
+            manifest:io.hass.name=FolioHome
             manifest:io.hass.version=1.0.0
           cache-from: type=gha
           cache-to: type=gha,mode=max
