@@ -160,6 +160,11 @@ The app uses a pinned version of the official Wealthfolio container. Check the
 release information. Do not replace or reset the persistent data directory
 during an update.
 
+Updating to Wealthfolio 3.14 migrates the database and recalculates history on
+first start, so totals can take a while to settle. Back up `/data` first: an
+upgraded database must not be opened by 3.13.1. Other synced Wealthfolio
+devices must also be updated to keep syncing.
+
 ## Troubleshooting
 
 - **The app stops because authentication is not configured:** with
