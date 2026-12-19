@@ -39,6 +39,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Read app version
+        id: app-version
+        run: |
+          version="$(awk '$1 == "version:" { count++; value = $2 } END { if (count != 1 || value == "") exit 1; print value }' wealthfolio/config.yaml)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -54,7 +60,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=1.0.1,enable={{is_default_branch}}
+            type=raw,value=${{ steps.app-version.outputs.version }},enable={{is_default_branch}}
             type=semver,pattern={{version}}
 
       - name: Build and publish multi-architecture image
@@ -73,6 +79,6 @@ jobs:
           annotations: |
             manifest:io.hass.type=app
             manifest:io.hass.name=FolioHome
-            manifest:io.hass.version=1.0.1
+            manifest:io.hass.version=${{ steps.app-version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
