@@ -16,6 +16,22 @@ permissions:
   packages: write
 
 jobs:
+  upgrade-automation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate automation syntax
+        run: |
+          bash -n .github/scripts/*.sh tests/upgrade-check/run.sh
+          python3 -m py_compile \
+            .github/scripts/wealthfolio_upgrade_check.py \
+            .github/scripts/prepare-wealthfolio-upgrade.py
+
+      - name: Run upgrade automation tests
+        run: tests/upgrade-check/run.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -28,6 +44,10 @@ jobs:
           path: ./wealthfolio
 
   build:
+    needs:
+      - lint
+      - smoke
+      - upgrade-automation-tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -46,7 +66,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -73,7 +93,7 @@ jobs:
             CONNECT_AUTH_PUBLISHABLE_KEY=${{ vars.CONNECT_AUTH_PUBLISHABLE_KEY }}
           secrets: |
             connect-storage-hosts=${{ secrets.CONNECT_STORAGE_ALLOWED_HOSTS }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: |
@@ -82,3 +102,67 @@ jobs:
             manifest:io.hass.version=${{ steps.app-version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local smoke-test image
+        uses: docker/build-push-action@v6
+        with:
+          context: wealthfolio
+          load: true
+          platforms: linux/amd64
+          tags: foliohome-smoke:test
+          build-args: |
+            CONNECT_AUTH_URL=${{ vars.CONNECT_AUTH_URL }}
+            CONNECT_AUTH_PUBLISHABLE_KEY=${{ vars.CONNECT_AUTH_PUBLISHABLE_KEY }}
+          secrets: |
+            connect-storage-hosts=${{ secrets.CONNECT_STORAGE_ALLOWED_HOSTS }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start container and verify health
+        env:
+          IMAGE: foliohome-smoke:test
+        run: |
+          mkdir -p "$RUNNER_TEMP/foliohome-data" "$RUNNER_TEMP/foliohome-config"
+          container="$(
+            docker run --detach --name foliohome-smoke \
+              --publish 127.0.0.1:18088:8088 \
+              --env WF_AUTH_REQUIRED=false \
+              --volume "$RUNNER_TEMP/foliohome-data:/data" \
+              --volume "$RUNNER_TEMP/foliohome-config:/config" \
+              "$IMAGE"
+          )"
+          cleanup() {
+            status="$?"
+            if docker inspect "$container" >/dev/null 2>&1; then
+              if [[ "$status" -ne 0 ]]; then
+                docker logs "$container"
+              fi
+              docker rm --force "$container" >/dev/null
+            fi
+            return "$status"
+          }
+          trap cleanup EXIT
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl --fail --silent --show-error \
+              http://127.0.0.1:18088/api/v1/healthz >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "Container did not become healthy" >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error \
+            http://127.0.0.1:18088/api/v1/healthz
