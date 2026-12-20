@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG WEALTHFOLIO_VERSION=3.13.1
+ARG WEALTHFOLIO_VERSION=3.14.0
 ARG RUST_IMAGE=rust:1.99.1-alpine
 
 FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0 AS xx
