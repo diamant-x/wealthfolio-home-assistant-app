@@ -1,0 +1,301 @@
+name: Check Wealthfolio upgrades
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      target_version:
+        description: Stable target version (leave blank to use the next release)
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: wealthfolio-upgrade-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: >-
+      github.event_name != 'schedule' ||
+      vars.WEALTHFOLIO_UPGRADE_AUTOMATION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Fetch stable upstream releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/wealthfolio/wealthfolio/releases --paginate --slurp |
+            jq 'add' > "$RUNNER_TEMP/releases.json"
+
+      - name: Select the next release
+        id: select
+        env:
+          REQUESTED_TARGET: ${{ inputs.target_version }}
+        run: |
+          python3 - "$RUNNER_TEMP/releases.json" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          releases_path, output_path = map(Path, sys.argv[1:3])
+          releases = json.loads(releases_path.read_text())
+          dockerfile = Path("wealthfolio/Dockerfile").read_text()
+          current_match = re.search(
+              r"^ARG WEALTHFOLIO_VERSION=(\d+\.\d+\.\d+)$",
+              dockerfile,
+              re.MULTILINE,
+          )
+          if not current_match:
+              raise SystemExit("WEALTHFOLIO_VERSION is not a stable semantic version")
+          current = current_match.group(1)
+          requested = os.environ.get("REQUESTED_TARGET", "").strip().lstrip("v")
+          version = lambda value: tuple(map(int, value.split(".")))
+          stable = [
+              item["tag_name"].lstrip("v")
+              for item in releases
+              if not item.get("draft")
+              and not item.get("prerelease")
+              and re.fullmatch(r"v?\d+\.\d+\.\d+", item["tag_name"])
+          ]
+          newer = sorted(
+              (candidate for candidate in set(stable) if version(candidate) > version(current)),
+              key=version,
+          )
+          if not newer:
+              print(f"current={current}")
+              print("target=")
+              raise SystemExit(0)
+          target = requested or newer[0]
+          if target not in stable:
+              raise SystemExit(f"requested target v{target} is not a stable release")
+          if version(target) <= version(current):
+              raise SystemExit(f"requested target v{target} is not newer than v{current}")
+          missing = [
+              candidate
+              for candidate in newer
+              if version(candidate) <= version(target)
+          ]
+          if requested and target != missing[0]:
+              raise SystemExit(
+                  f"target v{target} would skip intervening release v{missing[0]}"
+              )
+          with output_path.open("a") as output:
+              output.write(f"current={current}\n")
+              output.write(f"target={target}\n")
+              output.write(f"branch=upgrade/wealthfolio-{target}\n")
+          print(f"Selected v{target} after v{current}")
+          PY
+
+      - name: Analyze compatibility
+        if: steps.select.outputs.target != ''
+        run: |
+          .github/scripts/check-wealthfolio-upgrade.sh \
+            --current "${{ steps.select.outputs.current }}" \
+            --target "${{ steps.select.outputs.target }}" \
+            --releases-file "$RUNNER_TEMP/releases.json" \
+            --output-dir "$RUNNER_TEMP/upgrade-report"
+
+      - name: Upload compatibility report
+        if: steps.select.outputs.target != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: wealthfolio-${{ steps.select.outputs.target }}-compatibility
+          path: ${{ runner.temp }}/upgrade-report/
+          if-no-files-found: error
+
+      - name: Create or update upgrade issue
+        id: issue
+        if: steps.select.outputs.target != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.select.outputs.current }}
+          TARGET: ${{ steps.select.outputs.target }}
+          BRANCH: ${{ steps.select.outputs.branch }}
+        run: |
+          gh label create wealthfolio-upgrade \
+            --description "Automated upstream Wealthfolio upgrades" \
+            --color 5319E7 \
+            --force >/dev/null
+
+          title="Upgrade Wealthfolio to v${TARGET}"
+          existing="$(
+            gh issue list --state open --label wealthfolio-upgrade --limit 100 \
+              --json number,title |
+              jq -r --arg title "$title" \
+                '.[] | select(.title == $title) | .number' |
+              head -1
+          )"
+          report="$RUNNER_TEMP/upgrade-report/report.md"
+          if (( $(wc -c < "$report") > 45000 )); then
+            head -c 45000 "$report" > "$RUNNER_TEMP/report-truncated.md"
+            printf '\n\n_Report truncated; read the full workflow artifact._\n' \
+              >> "$RUNNER_TEMP/report-truncated.md"
+            report="$RUNNER_TEMP/report-truncated.md"
+          fi
+          classification="$(jq -r .overall "$RUNNER_TEMP/upgrade-report/report.json")"
+          safe="$(jq -r .implementation_safe "$RUNNER_TEMP/upgrade-report/report.json")"
+          pr_state="Not opened"
+          existing_pr="$(
+            gh pr list --head "$BRANCH" --state open --json url \
+              --jq '.[0].url // ""'
+          )"
+          if [[ -n "$existing_pr" ]]; then
+            pr_state="[Existing PR](${existing_pr}); inspect its checks for lint, smoke, and multi-architecture build status."
+          elif [[ "$safe" == "true" ]]; then
+            pr_state="Will be opened after deterministic preparation; CI status appears on that PR."
+          else
+            pr_state="Not opened automatically; manual review is required."
+          fi
+          cat > "$RUNNER_TEMP/issue-body.md" <<EOF
+          Automated upgrade record for **v${CURRENT} → v${TARGET}**.
+
+          - Suggested branch: \`${BRANCH}\`
+          - Compatibility classification: \`${classification}\`
+          - PR/CI status: ${pr_state}
+          - Report artifact: [workflow run](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
+          - The latest report below replaces prior generated evidence for this target.
+
+          ## Acceptance criteria
+
+          - [ ] Every patch is retained, minimally rebased, or proven obsolete.
+          - [ ] Runtime, entrypoint, configuration, storage, ports, and startup remain compatible.
+          - [ ] Migrations, synchronization, downgrade, and backup requirements are documented.
+          - [ ] Home Assistant lint and the multi-architecture build pass.
+          - [ ] Human reviewer approves any migration, breaking behavior, patch change, or runtime interpretation.
+
+          ## Factual compatibility report
+
+          $(cat "$report")
+          EOF
+          if [[ -n "$existing" ]]; then
+            gh issue edit "$existing" --body-file "$RUNNER_TEMP/issue-body.md" \
+              --add-label wealthfolio-upgrade
+            issue="$existing"
+          else
+            url="$(gh issue create --title "$title" \
+              --body-file "$RUNNER_TEMP/issue-body.md" \
+              --label wealthfolio-upgrade)"
+            issue="${url##*/}"
+          fi
+          echo "number=$issue" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare a safe upgrade PR
+        if: steps.select.outputs.target != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.select.outputs.current }}
+          TARGET: ${{ steps.select.outputs.target }}
+          BRANCH: ${{ steps.select.outputs.branch }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          report="$RUNNER_TEMP/upgrade-report/report.json"
+          if [[ "$(jq -r .implementation_safe "$report")" != "true" ]]; then
+            echo "::notice::Compatibility report requires manual review; no source PR was created."
+            exit 0
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${BRANCH}" >/dev/null 2>&1; then
+            existing_pr="$(
+              gh pr list --head "$BRANCH" --state open --json number,headRefOid \
+                --jq '.[0] // empty'
+            )"
+            if [[ -n "$existing_pr" ]]; then
+              sha="$(jq -r .headRefOid <<<"$existing_pr")"
+              qualifying_run="$(
+                gh run list --workflow publish.yaml --branch "$BRANCH" \
+                  --event workflow_dispatch --limit 50 \
+                  --json headSha,status,conclusion |
+                  jq -r --arg sha "$sha" \
+                    '.[] | select(.headSha == $sha and (.status != "completed" or .conclusion == "success")) | .headSha' |
+                  head -1
+              )"
+              if [[ -z "$qualifying_run" ]]; then
+                gh workflow run publish.yaml --ref "$BRANCH"
+                echo "::notice::Re-dispatched existing PR validation after no successful or active run was found."
+              else
+                echo "::notice::Existing PR validation is active or successful."
+              fi
+              exit 0
+            fi
+            closed_pr_count="$(
+              gh pr list --head "$BRANCH" --state closed --json number --jq 'length'
+            )"
+            if [[ "$closed_pr_count" != "0" ]]; then
+              echo "::notice::Closed PR history exists for ${BRANCH}; preserving it and the durable issue."
+              exit 0
+            fi
+            git fetch origin "$BRANCH"
+            git switch --create "$BRANCH" --track "origin/$BRANCH"
+            grep -qx "ARG WEALTHFOLIO_VERSION=${TARGET}" wealthfolio/Dockerfile
+          else
+            .github/scripts/prepare-wealthfolio-upgrade.sh --report "$report"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$BRANCH"
+            git add wealthfolio/Dockerfile wealthfolio/config.yaml \
+              wealthfolio/CHANGELOG.md wealthfolio/DOCS.md
+            git commit -m "chore: upgrade Wealthfolio to ${TARGET}" -m \
+              "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
+            git push origin "$BRANCH"
+          fi
+
+          cat > "$RUNNER_TEMP/pr-body.md" <<EOF
+          ## Summary
+
+          Deterministically upgrades Wealthfolio from v${CURRENT} to v${TARGET}.
+
+          Closes #${ISSUE_NUMBER}
+
+          ## Upstream highlights
+
+          See the release-by-release compatibility report in #${ISSUE_NUMBER}.
+
+          ## Patch impact
+
+          | Patch | Status | Files |
+          | --- | --- | --- |
+          $(jq -r '.patches[] | "| `\(.name)` | \(.status) | \(.files | join(", ")) |"' "$report")
+
+          ## Runtime and entrypoint impact
+
+          $(jq -r '.runtime.status + ": " + (.runtime.changed_files | join(", "))' "$report")
+
+          ## Migration and rollback
+
+          No migration, breaking, synchronization, or downgrade warning was detected by the compatibility check. Human reviewers should still verify upstream release notes.
+
+          ## Version
+
+          Wealthfolio v${TARGET}; app version is read from \`wealthfolio/config.yaml\`.
+
+          ## Verification
+
+          - Compatibility script report is attached to #${ISSUE_NUMBER}.
+          - All custom patches pass \`git apply --check\`.
+          - Existing lint and multi-architecture build checks run on this PR.
+
+          ## Unresolved questions
+
+          None classified by the deterministic check. Any issue discovered in CI blocks merge.
+          EOF
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "Upgrade Wealthfolio to v${TARGET}" \
+            --body-file "$RUNNER_TEMP/pr-body.md"
+          gh workflow run publish.yaml --ref "$BRANCH"
+
+      - name: Report no update
+        if: steps.select.outputs.target == ''
+        run: echo "::notice::The pinned Wealthfolio release is already current."
