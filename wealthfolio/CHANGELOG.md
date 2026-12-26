@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1
+
+- Update Wealthfolio to 3.14.1, including account grouping and ordering,
+  institutions, redesigned goals and Dashboard cards, and Spending
+  improvements.
+- Keep the custom latest-quote refresh patch for custom providers, verified
+  against 3.14.1.
+- If returns are missing or calculated history is unusually large, run
+  **Refresh full history** from the Dashboard's Investments view. This rebuilds
+  derived data while preserving activities, manual prices and broker prices.
+  Back up `/data` first.
+- Review the upstream 3.14.1 release notes for manual data corrections,
+  including UK dividends previously imported by the Dividends Importer add-on.
+
 ## 1.1.0
 
 - Update Wealthfolio to 3.14.0 (payees and recurring payments, rebuilt

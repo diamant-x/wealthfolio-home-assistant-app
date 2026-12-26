@@ -1,7 +1,7 @@
 name: FolioHome
 slug: wealthfolio
 description: Independent Home Assistant app based on Wealthfolio for private, local-first personal finance
-version: 1.1.0
+version: 1.1.1
 image: ghcr.io/diamant-x/wealthfolio-home-assistant-app
 url: https://github.com/diamant-x/wealthfolio-home-assistant-app
 startup: services
