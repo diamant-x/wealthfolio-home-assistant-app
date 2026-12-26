@@ -165,6 +165,22 @@ first start, so totals can take a while to settle. Back up `/data` first: an
 upgraded database must not be opened by 3.13.1. Other synced Wealthfolio
 devices must also be updated to keep syncing.
 
+Wealthfolio 3.14.1 does not add a database schema migration. It changes how
+some derived holdings snapshots and performance results are calculated. If
+returns are still missing after updating, or an account with many closed
+positions has an unusually large database, open the Dashboard's Investments
+view, choose **More options** (`⋮`), and select **Refresh full history**. This
+rebuilds the calculated portfolio history from the existing activities and
+price history. It preserves activities, manual prices and broker prices, but
+replaces affected derived snapshots. Back up `/data` before starting the
+refresh.
+
+The refresh is separate from deleting an asset's individual history entry or
+resetting provider history. Those actions remove stored price records and are
+not required for this update. Users of the Dividends Importer add-on should
+also review London-listed GBP dividends imported by earlier versions: correct
+or delete affected entries that were stored at 100 times their actual value.
+
 ## Troubleshooting
 
 - **The app stops because authentication is not configured:** with
